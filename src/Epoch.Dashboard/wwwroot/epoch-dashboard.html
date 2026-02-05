@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Epoch — Time-Travel Debugger</title>
+    <style>
+        :root {
+            --bg: #0f172a; --surface: #1e293b; --border: #334155;
+            --text: #e2e8f0; --muted: #94a3b8; --accent: #3b82f6;
+            --green: #22c55e; --red: #ef4444; --yellow: #eab308; --purple: #a855f7;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Inter', -apple-system, system-ui, sans-serif; background: var(--bg); color: var(--text); }
+
+        .header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 12px 24px; display: flex; align-items: center; gap: 16px; }
+        .header h1 { font-size: 18px; font-weight: 700; }
+        .header .badge { background: var(--accent); padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: 600; }
+        .header .live-dot { width: 8px; height: 8px; background: var(--green); border-radius: 50%; animation: pulse 2s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+        .layout { display: grid; grid-template-columns: 260px 1fr; height: calc(100vh - 49px); }
+
+        .sidebar { background: var(--surface); border-right: 1px solid var(--border); padding: 16px; overflow-y: auto; }
+        .sidebar h3 { font-size: 11px; text-transform: uppercase; color: var(--muted); letter-spacing: 1px; margin-bottom: 8px; }
+        .sidebar input { width: 100%; padding: 8px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); margin-bottom: 12px; font-size: 13px; }
+        .sidebar input:focus { outline: none; border-color: var(--accent); }
+
+        .nav-item { padding: 8px 12px; border-radius: 6px; cursor: pointer; font-size: 13px; margin-bottom: 2px; display: flex; align-items: center; gap: 8px; }
+        .nav-item:hover { background: var(--bg); }
+        .nav-item.active { background: var(--accent); color: white; }
+        .nav-item .icon { width: 16px; text-align: center; }
+
+        .main { padding: 24px; overflow-y: auto; }
+        .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 20px; margin-bottom: 16px; }
+        .card h2 { font-size: 16px; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+
+        .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
+        .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+        .stat .value { font-size: 28px; font-weight: 700; }
+        .stat .label { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+        .timeline { position: relative; padding-left: 24px; }
+        .timeline::before { content: ''; position: absolute; left: 7px; top: 0; bottom: 0; width: 2px; background: var(--border); }
+        .timeline-item { position: relative; margin-bottom: 16px; padding: 12px 16px; background: var(--bg); border-radius: 6px; border: 1px solid var(--border); }
+        .timeline-item::before { content: ''; position: absolute; left: -21px; top: 16px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--accent); background: var(--bg); }
+        .timeline-item.created::before { border-color: var(--green); background: var(--green); }
+        .timeline-item.updated::before { border-color: var(--yellow); background: var(--yellow); }
+        .timeline-item.deleted::before { border-color: var(--red); background: var(--red); }
+        .timeline-item .time { font-size: 11px; color: var(--muted); }
+        .timeline-item .desc { font-size: 13px; margin-top: 4px; }
+        .timeline-item .diff { font-size: 12px; color: var(--accent); margin-top: 4px; font-family: monospace; }
+
+        .state-graph { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+        .state-node { padding: 8px 16px; border-radius: 20px; font-size: 13px; font-weight: 600; border: 2px solid var(--accent); }
+        .state-node.initial { border-color: var(--green); background: rgba(34,197,94,0.1); }
+        .state-node.terminal { border-color: var(--red); background: rgba(239,68,68,0.1); }
+        .state-arrow { color: var(--muted); font-size: 18px; }
+
+        .diff-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        .diff-table th { text-align: left; padding: 8px 12px; background: var(--bg); border-bottom: 1px solid var(--border); color: var(--muted); font-weight: 600; }
+        .diff-table td { padding: 8px 12px; border-bottom: 1px solid var(--border); font-family: monospace; }
+        .diff-added { color: var(--green); }
+        .diff-removed { color: var(--red); }
+        .diff-modified { color: var(--yellow); }
+
+        .anomaly-list .anomaly { padding: 12px; border-radius: 6px; margin-bottom: 8px; border-left: 3px solid; }
+        .anomaly.critical { border-color: var(--red); background: rgba(239,68,68,0.05); }
+        .anomaly.warning { border-color: var(--yellow); background: rgba(234,179,8,0.05); }
+        .anomaly.info { border-color: var(--accent); background: rgba(59,130,246,0.05); }
+        .anomaly .title { font-weight: 600; font-size: 13px; }
+        .anomaly .detail { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+        .json-view { background: var(--bg); padding: 12px; border-radius: 6px; font-family: 'Fira Code', monospace; font-size: 12px; overflow-x: auto; white-space: pre-wrap; max-height: 300px; overflow-y: auto; }
+        .json-key { color: var(--accent); }
+        .json-string { color: var(--green); }
+        .json-number { color: var(--yellow); }
+        .json-bool { color: var(--purple); }
+
+        .live-feed { max-height: 400px; overflow-y: auto; }
+        .live-event { padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12px; display: flex; gap: 12px; align-items: center; animation: fadeIn 0.3s; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+        .live-event .tag { padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; text-transform: uppercase; }
+        .tag-created { background: rgba(34,197,94,0.2); color: var(--green); }
+        .tag-updated { background: rgba(234,179,8,0.2); color: var(--yellow); }
+        .tag-deleted { background: rgba(239,68,68,0.2); color: var(--red); }
+
+        .btn { padding: 8px 16px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; font-size: 13px; }
+        .btn:hover { background: var(--bg); }
+        .btn-primary { background: var(--accent); border-color: var(--accent); color: white; }
+        .btn-primary:hover { background: #2563eb; }
+
+        .form-group { margin-bottom: 12px; }
+        .form-group label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+        .form-group input, .form-group select { width: 100%; padding: 8px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-size: 13px; }
+        .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+        .tab-bar { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+        .tab { padding: 6px 16px; border-radius: 6px 6px 0 0; cursor: pointer; font-size: 13px; color: var(--muted); }
+        .tab.active { color: var(--accent); border-bottom: 2px solid var(--accent); }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>Epoch</h1>
+        <span class="badge">Time-Travel Debugger</span>
+        <div style="flex:1"></div>
+        <div class="live-dot" id="connectionDot"></div>
+        <span id="connectionStatus" style="font-size:12px;color:var(--muted)">Connecting...</span>
+    </div>
+
+    <div class="layout">
+        <div class="sidebar">
+            <h3>Navigation</h3>
+            <div class="nav-item active" data-view="dashboard" onclick="showView('dashboard')"><span class="icon">&#9673;</span> Dashboard</div>
+            <div class="nav-item" data-view="timeline" onclick="showView('timeline')"><span class="icon">&#8942;</span> Timeline</div>
+            <div class="nav-item" data-view="diff" onclick="showView('diff')"><span class="icon">&#8800;</span> State Diff</div>
+            <div class="nav-item" data-view="causality" onclick="showView('causality')"><span class="icon">&#10140;</span> Causality</div>
+            <div class="nav-item" data-view="anomalies" onclick="showView('anomalies')"><span class="icon">&#9888;</span> Anomalies</div>
+            <div class="nav-item" data-view="statemachine" onclick="showView('statemachine')"><span class="icon">&#9881;</span> State Machine</div>
+            <div class="nav-item" data-view="replay" onclick="showView('replay')"><span class="icon">&#9654;</span> Replay</div>
+            <div class="nav-item" data-view="live" onclick="showView('live')"><span class="icon">&#9889;</span> Live Feed</div>
+
+            <h3 style="margin-top:20px">Entity Lookup</h3>
+            <input type="text" id="entityType" placeholder="Entity Type (e.g. Order)" />
+            <input type="text" id="entityId" placeholder="Entity ID (e.g. ORD-100)" />
+            <button class="btn btn-primary" style="width:100%" onclick="lookupEntity()">Look Up</button>
+        </div>
+
+        <div class="main" id="mainContent">
+            <!-- Dashboard View -->
+            <div id="view-dashboard">
+                <div class="stats">
+                    <div class="stat"><div class="value" id="statEvents">—</div><div class="label">State Changes</div></div>
+                    <div class="stat"><div class="value" id="statTraces">—</div><div class="label">Request Traces</div></div>
+                    <div class="stat"><div class="value" id="statAnomalies">—</div><div class="label">Anomalies</div></div>
+                    <div class="stat"><div class="value" id="statEntities">—</div><div class="label">Tracked Entities</div></div>
+                </div>
+                <div class="card">
+                    <h2>&#9889; Recent Activity</h2>
+                    <div id="recentActivity" class="live-feed"></div>
+                </div>
+            </div>
+
+            <!-- Timeline View -->
+            <div id="view-timeline" style="display:none">
+                <div class="card">
+                    <h2>&#8942; Entity Timeline</h2>
+                    <div class="form-row" style="margin-bottom:16px">
+                        <div class="form-group"><label>Entity Type</label><input id="tlEntityType" placeholder="Order" /></div>
+                        <div class="form-group"><label>Entity ID</label><input id="tlEntityId" placeholder="ORD-100" /></div>
+                    </div>
+                    <button class="btn btn-primary" onclick="loadTimeline()">Load Timeline</button>
+                    <div id="timelineContent" class="timeline" style="margin-top:20px"></div>
+                </div>
+            </div>
+
+            <!-- Diff View -->
+            <div id="view-diff" style="display:none">
+                <div class="card">
+                    <h2>&#8800; State Diff</h2>
+                    <div class="form-row" style="margin-bottom:12px">
+                        <div class="form-group"><label>Entity Type</label><input id="diffEntityType" placeholder="Order" /></div>
+                        <div class="form-group"><label>Entity ID</label><input id="diffEntityId" placeholder="ORD-100" /></div>
+                    </div>
+                    <div class="form-row" style="margin-bottom:12px">
+                        <div class="form-group"><label>From (UTC)</label><input id="diffFrom" type="datetime-local" /></div>
+                        <div class="form-group"><label>To (UTC)</label><input id="diffTo" type="datetime-local" /></div>
+                    </div>
+                    <button class="btn btn-primary" onclick="loadDiff()">Compare</button>
+                    <div id="diffContent" style="margin-top:20px"></div>
+                </div>
+            </div>
+
+            <!-- Causality View -->
+            <div id="view-causality" style="display:none">
+                <div class="card">
+                    <h2>&#10140; Causality Graph</h2>
+                    <div class="form-group"><label>Correlation ID</label><input id="causalityCorr" placeholder="e.g. abc-123" /></div>
+                    <button class="btn btn-primary" onclick="loadCausality()">Trace</button>
+                    <div id="causalityContent" style="margin-top:20px"></div>
+                </div>
+            </div>
+
+            <!-- Anomalies View -->
+            <div id="view-anomalies" style="display:none">
+                <div class="card">
+                    <h2>&#9888; Anomaly Detection</h2>
+                    <div class="form-row" style="margin-bottom:12px">
+                        <div class="form-group"><label>Entity Type</label><input id="anomEntityType" placeholder="Order" /></div>
+                        <div class="form-group"><label>Entity ID</label><input id="anomEntityId" placeholder="ORD-100" /></div>
+                    </div>
+                    <button class="btn btn-primary" onclick="loadAnomalies()">Analyze</button>
+                    <div id="anomalyContent" class="anomaly-list" style="margin-top:20px"></div>
+                </div>
+            </div>
+
+            <!-- State Machine View -->
+            <div id="view-statemachine" style="display:none">
+                <div class="card">
+                    <h2>&#9881; Inferred State Machine</h2>
+                    <div class="form-row" style="margin-bottom:12px">
+                        <div class="form-group"><label>Entity Type</label><input id="smEntityType" placeholder="Order" /></div>
+                        <div class="form-group"><label>State Property</label><input id="smProperty" placeholder="Status" /></div>
+                    </div>
+                    <button class="btn btn-primary" onclick="loadStateMachine()">Discover</button>
+                    <div id="stateMachineContent" style="margin-top:20px"></div>
+                </div>
+            </div>
+
+            <!-- Replay View -->
+            <div id="view-replay" style="display:none">
+                <div class="card">
+                    <h2>&#9654; Request Replay</h2>
+                    <div class="form-row" style="margin-bottom:12px">
+                        <div class="form-group"><label>Request ID</label><input id="replayRequestId" placeholder="TraceIdentifier" /></div>
+                        <div class="form-group"><label>Target Base URL</label><input id="replayTarget" placeholder="http://localhost:5000" /></div>
+                    </div>
+                    <button class="btn btn-primary" onclick="replayRequest()">Replay</button>
+                    <div id="replayContent" style="margin-top:20px"></div>
+                </div>
+            </div>
+
+            <!-- Live Feed View -->
+            <div id="view-live" style="display:none">
+                <div class="card">
+                    <h2>&#9889; Live State Changes</h2>
+                    <div style="margin-bottom:12px;display:flex;gap:8px">
+                        <button class="btn btn-primary" onclick="subscribeAll()">Subscribe All</button>
+                        <button class="btn" onclick="clearFeed()">Clear</button>
+                    </div>
+                    <div id="liveFeedContent" class="live-feed"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = window.location.origin + '/api/v1/epoch';
+
+        function showView(view) {
+            document.querySelectorAll('[id^="view-"]').forEach(el => el.style.display = 'none');
+            document.getElementById('view-' + view).style.display = 'block';
+            document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+            document.querySelector(`[data-view="${view}"]`).classList.add('active');
+        }
+
+        function lookupEntity() {
+            const type = document.getElementById('entityType').value;
+            const id = document.getElementById('entityId').value;
+            if (!type || !id) return;
+            document.getElementById('tlEntityType').value = type;
+            document.getElementById('tlEntityId').value = id;
+            document.getElementById('diffEntityType').value = type;
+            document.getElementById('diffEntityId').value = id;
+            document.getElementById('anomEntityType').value = type;
+            document.getElementById('anomEntityId').value = id;
+            showView('timeline');
+            loadTimeline();
+        }
+
+        async function loadTimeline() {
+            const type = document.getElementById('tlEntityType').value;
+            const id = document.getElementById('tlEntityId').value;
+            if (!type || !id) return;
+            try {
+                const res = await fetch(`${API_BASE}/${type}/${id}/timeline`);
+                const data = await res.json();
+                const container = document.getElementById('timelineContent');
+                container.innerHTML = data.map(e => `
+                    <div class="timeline-item ${e.changeType.toLowerCase()}">
+                        <div class="time">${new Date(e.timestamp).toLocaleString()}</div>
+                        <div class="desc">${e.description}</div>
+                        ${e.diff ? `<div class="diff">${e.diff}</div>` : ''}
+                    </div>
+                `).join('');
+            } catch(e) { console.error(e); }
+        }
+
+        async function loadDiff() {
+            const type = document.getElementById('diffEntityType').value;
+            const id = document.getElementById('diffEntityId').value;
+            const from = new Date(document.getElementById('diffFrom').value).toISOString();
+            const to = new Date(document.getElementById('diffTo').value).toISOString();
+            try {
+                const res = await fetch(`${API_BASE}/${type}/${id}/diff?from=${from}&to=${to}`);
+                const data = await res.json();
+                const container = document.getElementById('diffContent');
+                if (data.changes.length === 0) {
+                    container.innerHTML = '<p style="color:var(--muted)">No changes detected in this time range.</p>';
+                    return;
+                }
+                container.innerHTML = `<table class="diff-table">
+                    <thead><tr><th>Property</th><th>Old Value</th><th>New Value</th></tr></thead>
+                    <tbody>${data.changes.map(c => `
+                        <tr><td>${c.property}</td><td class="diff-removed">${c.oldValue}</td><td class="diff-added">${c.newValue}</td></tr>
+                    `).join('')}</tbody>
+                </table>`;
+            } catch(e) { console.error(e); }
+        }
+
+        async function loadCausality() {
+            const corr = document.getElementById('causalityCorr').value;
+            if (!corr) return;
+            try {
+                const res = await fetch(`${API_BASE}/causality/${corr}`);
+                const data = await res.json();
+                document.getElementById('causalityContent').innerHTML = renderCausalityTree(data, 0);
+            } catch(e) { console.error(e); }
+        }
+
+        function renderCausalityTree(node, depth) {
+            const indent = depth * 24;
+            let html = `<div style="margin-left:${indent}px;padding:8px 12px;border-left:2px solid var(--accent);margin-bottom:4px;background:var(--bg);border-radius:4px">
+                <span style="font-weight:600">${node.eventType}</span>
+                <span style="color:var(--muted);font-size:11px;margin-left:8px">${new Date(node.timestamp).toLocaleString()}</span>
+                <span style="color:var(--muted);font-size:11px;margin-left:8px">${node.eventId.substring(0,8)}...</span>
+            </div>`;
+            if (node.children) {
+                node.children.forEach(c => { html += renderCausalityTree(c, depth + 1); });
+            }
+            return html;
+        }
+
+        async function loadAnomalies() {
+            const type = document.getElementById('anomEntityType').value;
+            const id = document.getElementById('anomEntityId').value;
+            try {
+                const res = await fetch(`${API_BASE}/anomalies/${type}/${id}`);
+                const data = await res.json();
+                const container = document.getElementById('anomalyContent');
+                if (data.anomalies.length === 0) {
+                    container.innerHTML = '<p style="color:var(--green)">No anomalies detected.</p>';
+                    return;
+                }
+                container.innerHTML = data.anomalies.map(a => `
+                    <div class="anomaly ${a.severity.toLowerCase()}">
+                        <div class="title">${a.ruleName}: ${a.description}</div>
+                        <div class="detail">${new Date(a.occurredAt).toLocaleString()} | Event: ${a.eventId.substring(0,8)}...</div>
+                    </div>
+                `).join('');
+            } catch(e) { console.error(e); }
+        }
+
+        async function loadStateMachine() {
+            const type = document.getElementById('smEntityType').value;
+            const prop = document.getElementById('smProperty').value;
+            try {
+                const res = await fetch(`${API_BASE}/statemachine/${type}?property=${prop}`);
+                const data = await res.json();
+                const container = document.getElementById('stateMachineContent');
+                let html = '<div class="state-graph">';
+                data.states.forEach(s => {
+                    let cls = s.isInitial ? 'initial' : (s.isTerminal ? 'terminal' : '');
+                    html += `<div class="state-node ${cls}">${s.name} <span style="font-size:10px;color:var(--muted)">(${s.observedCount}x)</span></div>`;
+                });
+                html += '</div>';
+                html += '<div style="margin-top:16px"><table class="diff-table"><thead><tr><th>From</th><th>To</th><th>Count</th><th>Probability</th></tr></thead><tbody>';
+                data.transitions.forEach(t => {
+                    html += `<tr><td>${t.from}</td><td>${t.to}</td><td>${t.observedCount}</td><td>${(t.probability * 100).toFixed(1)}%</td></tr>`;
+                });
+                html += '</tbody></table></div>';
+                if (data.mermaid) {
+                    html += `<div style="margin-top:16px"><h3 style="font-size:13px;color:var(--muted);margin-bottom:8px">Mermaid Diagram</h3><div class="json-view">${data.mermaid}</div></div>`;
+                }
+                container.innerHTML = html;
+            } catch(e) { console.error(e); }
+        }
+
+        async function replayRequest() {
+            const requestId = document.getElementById('replayRequestId').value;
+            const target = document.getElementById('replayTarget').value;
+            try {
+                const res = await fetch(`${API_BASE}/replay/${requestId}`, {
+                    method: 'POST', headers: {'Content-Type':'application/json'},
+                    body: JSON.stringify({targetBaseUrl: target})
+                });
+                const data = await res.json();
+                document.getElementById('replayContent').innerHTML = `
+                    <div class="card" style="border-color: ${data.statusCodeMatch ? 'var(--green)' : 'var(--red)'}">
+                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+                            <div><div style="color:var(--muted);font-size:12px">Original Status</div><div style="font-size:20px;font-weight:700">${data.originalStatusCode}</div></div>
+                            <div><div style="color:var(--muted);font-size:12px">Replay Status</div><div style="font-size:20px;font-weight:700;color:${data.statusCodeMatch ? 'var(--green)' : 'var(--red)'}">${data.replayStatusCode}</div></div>
+                            <div><div style="color:var(--muted);font-size:12px">Original Duration</div><div>${data.originalDuration}</div></div>
+                            <div><div style="color:var(--muted);font-size:12px">Replay Duration</div><div>${data.replayDuration}</div></div>
+                        </div>
+                        <div style="margin-top:12px;font-size:13px">
+                            Status Match: <span style="color:${data.statusCodeMatch ? 'var(--green)' : 'var(--red)'}">${data.statusCodeMatch ? 'YES' : 'NO'}</span> |
+                            Response Match: <span style="color:${data.responseMatch ? 'var(--green)' : 'var(--red)'}">${data.responseMatch ? 'YES' : 'NO'}</span>
+                        </div>
+                    </div>`;
+            } catch(e) { console.error(e); }
+        }
+
+        // SignalR Live Feed
+        let connection = null;
+        function initSignalR() {
+            if (typeof signalR === 'undefined') {
+                document.getElementById('connectionStatus').textContent = 'SignalR not loaded';
+                return;
+            }
+            connection = new signalR.HubConnectionBuilder()
+                .withUrl('/epoch/hub')
+                .withAutomaticReconnect()
+                .build();
+
+            connection.on('StateChanged', (msg) => {
+                addLiveEvent(msg);
+                addRecentActivity(msg);
+            });
+
+            connection.start().then(() => {
+                document.getElementById('connectionStatus').textContent = 'Connected';
+                document.getElementById('connectionDot').style.background = 'var(--green)';
+            }).catch(() => {
+                document.getElementById('connectionStatus').textContent = 'Disconnected';
+                document.getElementById('connectionDot').style.background = 'var(--red)';
+            });
+        }
+
+        function subscribeAll() {
+            if (connection) connection.invoke('SubscribeToAll');
+        }
+
+        function addLiveEvent(msg) {
+            const feed = document.getElementById('liveFeedContent');
+            const tagClass = `tag-${msg.changeType.toLowerCase()}`;
+            feed.insertAdjacentHTML('afterbegin', `
+                <div class="live-event">
+                    <span class="tag ${tagClass}">${msg.changeType}</span>
+                    <span style="font-weight:600">${msg.entityType}</span>
+                    <span style="color:var(--muted)">${msg.entityId}</span>
+                    <span style="color:var(--muted);margin-left:auto">${new Date(msg.occurredAt).toLocaleTimeString()}</span>
+                </div>
+            `);
+        }
+
+        function addRecentActivity(msg) {
+            const feed = document.getElementById('recentActivity');
+            const tagClass = `tag-${msg.changeType.toLowerCase()}`;
+            feed.insertAdjacentHTML('afterbegin', `
+                <div class="live-event">
+                    <span class="tag ${tagClass}">${msg.changeType}</span>
+                    <span style="font-weight:600">${msg.entityType}</span>
+                    <span style="color:var(--muted)">${msg.entityId}</span>
+                    <span style="color:var(--muted);margin-left:auto">${new Date(msg.occurredAt).toLocaleTimeString()}</span>
+                </div>
+            `);
+            if (feed.children.length > 50) feed.removeChild(feed.lastChild);
+        }
+
+        function clearFeed() {
+            document.getElementById('liveFeedContent').innerHTML = '';
+        }
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            const script = document.createElement('script');
+            script.src = 'https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js';
+            script.onload = initSignalR;
+            document.head.appendChild(script);
+        });
+    </script>
+</body>
+</html>

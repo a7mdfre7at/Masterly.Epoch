@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Epoch.Api/Epoch.Api.csproj" />
+    <Project Path="src/Epoch.AspNetCore/Epoch.AspNetCore.csproj" />
+    <Project Path="src/Epoch.Core/Epoch.Core.csproj" />
+    <Project Path="src/Epoch.Dashboard/Epoch.Dashboard.csproj" />
+    <Project Path="src/Epoch.EntityFramework/Epoch.EntityFramework.csproj" />
+    <Project Path="src/Epoch.MediatR/Epoch.MediatR.csproj" />
+    <Project Path="src/Epoch.OpenTelemetry/Epoch.OpenTelemetry.csproj" />
+    <Project Path="src/Epoch.PostgreSQL/Epoch.PostgreSQL.csproj" />
+    <Project Path="src/Epoch.Realtime/Epoch.Realtime.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Epoch.Tests/Epoch.Tests.csproj" />
+  </Folder>
+</Solution>
